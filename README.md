@@ -13,7 +13,9 @@
 **Affiliation:** [Climate Change Impacts and Risks in the Anthropocene (C-CIA), University of Geneva](https://c-cia.ch/)  
 **Contact:** yan.zhong@unige.ch | yan.zhong.geo@gmail.com  
 **Platform:** ArcGIS Pro Python toolbox (`.atbx`)  
-**Toolbox:** `Multi.Sim_v1.0.atbx`
+**Toolbox:** `Multi.Sim_v1.0.atbx`  
+**Licence:** MIT  
+**Archive (DOI):** https://doi.org/10.5281/zenodo.25288021
 
 ---
 
@@ -39,20 +41,23 @@ Multi.Sim is intended for **first-pass regional screening**: identifying potenti
 
 ## 2. Toolbox contents and which tool to use
 
-The current toolbox contains **two tools**:
+The current toolbox contains **four tools**:
 
 | Tool | Use it when… | Main outputs |
 |---|---|---|
 | **1. Multi.Sim v1.0** | You need to generate hazard runout HI rasters from a DEM and source data. | Raw and normalized HI rasters; optional feature-level exposure outputs. |
 | **2. Exposure Assessment** | You already have HI rasters and want to assess new exposure layers or summarize exposure by reporting zones. | Feature-level EI outputs; optional aggregation summary. |
+| **3. Sensitivity Analysis** | You want to test how the simulated path length and area respond to `Tana` and `BFS max neighbours` for a single source element per hazard. | `sensitivity_results.csv` and one raster per run. |
+| **4. Hazard Validation** | You have a mapped impact polygon and want a pixel-based comparison with a simulated HI raster. | TP/FN/FP/TN raster and HR, FAR, CSI. |
 
-A typical project uses the first tool once to generate the HI rasters, then uses the second tool whenever you want to assess another set of buildings, roads, bridges, or other assets without rerunning the hazard simulations.
+Tools 3 and 4 are the analysis tools used in the accompanying paper (see [Section 11](#11-analysis-tools-used-in-the-paper)); the full chain from input data to figures is described in [Section 12](#12-reproducing-the-results-of-the-paper). A typical project uses the first tool once to generate the HI rasters, then uses the second tool whenever you want to assess another set of buildings, roads, bridges, or other assets without rerunning the hazard simulations.
 
 ## 3. Requirements
 
 - ArcGIS Pro
 - Spatial Analyst extension
 - Python package: `scipy`
+- To run the figure scripts in `figures/`: Python 3 with `numpy`, `pandas`, `matplotlib` and `dbfread`
 - A DEM covering the study area
 - At least one hazard source raster for **Multi.Sim v1.0**
 - Optional point, polyline, or polygon exposure layers
@@ -307,13 +312,146 @@ Before interpreting the maps, check the following:
 
 Use the outputs to prioritize field checks, data improvement, and more detailed site-specific modelling.
 
-## 11. Publication
+## 11. Analysis tools used in the paper
+
+### 11.1 Tool 3 — Sensitivity Analysis
+
+Runs one-at-a-time sweeps of `Tana` and `BFS max neighbours` on a single source element per hazard and records the simulated path length and area. It uses the same DEM conditioning and path model as Tool 1.
+
+| Parameter | Description |
+|---|---|
+| `DEM` | DEM of the test area. |
+| `RIA Source Raster` | A single RIA source patch. |
+| `GLOF Source Raster` | A single glacial lake. |
+| `LS Source Raster` | A single landslide source patch. |
+| `Output Folder` | Folder for results and intermediate files. |
+
+Values tested (* = default; all other parameters stay at their defaults):
+
+| Sweep | RIA | GLOF | LS |
+|---|---|---|---|
+| `Tana` (with `BFS max neighbours` = 2) | 0.07, 0.10*, 0.13, 0.17 | 0.03, 0.05*, 0.07, 0.10 | 0.14, 0.19*, 0.25, 0.30 |
+| `BFS max neighbours` (with `Tana` at default) | 1, 2*, 3, 4 | 1, 2*, 3, 4 | 1, 2*, 3, 4 |
+
+Outputs: `sensitivity_results.csv` (24 rows), `SA_rasters/` (one raw HI raster per run, named `<hazard>_tana_<value>.tif` or `<hazard>_NBFS_<n>.tif`) and `SA_temp/`.
+
+| Column in `sensitivity_results.csv` | Meaning |
+|---|---|
+| `hazard`, `sweep`, `parameter`, `value`, `N_BFS` | Hazard, swept parameter, tested value and the `BFS max neighbours` used. |
+| `is_default` | 1 for the default setting. |
+| `path_area_km2` | Area of the simulated corridor (cells with HI > 0). |
+| `path_length_km` | Runout length of the longest D8 path. |
+| `n_d8_nodes`, `walked_len_km` | Number of nodes on the retained D8 path, and the distance walked before the trace stopped. |
+| `recovery_window_m` | Recovery window used (empty = unbounded). |
+| `terminated_by` | Why the trace stopped (`energy_line`: recovery window exceeded; `nodata`: reached the edge of valid DEM data). |
+
+### 11.2 Tool 4 — Hazard Validation
+
+Compares a simulated hazard raster with a mapped impact polygon, cell by cell. A cell counts as simulated hazard where the raster value is greater than 0.
+
+| Parameter | Description |
+|---|---|
+| `Mapped Impact Polygon` | Observed impact extent (feature layer). |
+| `Simulated Hazard Raster` | Simulated HI raster. |
+| `Output Folder` | Folder for the outputs. |
+
+Outputs: `classified_tpfp.tif` (1 = TP, 2 = FN, 3 = FP, 0 = TN) and `validation_results.txt` with the cell counts, areas and the scores below.
+
+- Hit rate: HR = TP / (TP + FN)
+- False alarm ratio: FAR = FP / (TP + FP)
+- Critical success index: CSI = TP / (TP + FN + FP)
+
+## 12. Reproducing the results of the paper
+
+The Zenodo archive (https://doi.org/10.5281/zenodo.25219301) and the GitHub repository contain everything needed to reproduce the results: the toolbox, the Python source of all four tools, the model inputs and outputs, the sensitivity-analysis and validation data, and the figure scripts.
+
+### 12.1 Contents of the archive
+
+```
+Multi.Sim_v1.0.atbx           toolbox with the four tools
+scripts/                      1._Multi.Sim_v1.0.py, 2._Exposure_Assessment.py,
+                              3._Sensitivity_Analysis.py, 4._Hazard_Validation.py
+multi.sim/                    model inputs (DEM, RIA / GLOF / LS source rasters, ...)
+sensitivity_analysis/         inputs and outputs of Tool 3 (incl. sensitivity_results.csv)
+hazard_validation/            Tool 4: inputs/ and outputs
+figures/                      Python scripts for Figs. 4, 5, 9 and 13 (+ msstyle.py)
+README.md, LICENSE
+```
+
+### 12.2 Third-party datasets
+
+All datasets are cited in the paper (Table 2). Versions, DOIs and access dates:
+
+| Layer | Dataset and version | DOI / access |
+|---|---|---|
+| DEM | ALOS World 3D 30 m (AW3D30), v4.1 (JAXA) | https://doi.org/10.57746/EO.01kkfx0ejw8r5ndc9bg5nt13ws |
+| LS susceptibility | National-scale rainfall-triggered landslide susceptibility, v1 (Kincey et al.) | https://doi.org/10.5281/zenodo.8307964 |
+| GLOF source areas | Glacial Lake Observatory (GLO), lake boundaries 2024 (Rawlins et al.) | https://doi.org/10.5281/zenodo.17802333 |
+| RIA permafrost | Global permafrost zonation index (Gruber, 2012) | No DOI. Accessed 12 August 2024 from https://microsite.geo.uzh.ch/cryodata/pf_global/ |
+| RIA glacier proximity | Randolph Glacier Inventory v7.0, glacier outlines covering the Dudh Koshi basin (RGI 7.0 Consortium) | https://doi.org/10.5067/f6jmovy5navz |
+| Exposure | Google Open Buildings v3 | No DOI. Accessed 22 April 2026 from https://sites.research.google/gr/open-buildings/ |
+| Validation | Planet imagery | Not redistributed. Available under a basic licence from the Education and Research programme of Planet Labs Inc. through Planet Explorer (https://www.planet.com/) |
+
+Third-party datasets keep the licences of their providers.
+
+### 12.3 Preparing the model inputs from the datasets
+
+The derived inputs were prepared interactively in ArcGIS Pro; there is no script for these steps. All of them are on the AW3D30 grid (30 m; the DEM is the snap raster, with the same extent, cell size and coordinate system). Source rasters follow the convention of Section 4.2: cells inside the source area have a value, all other cells are NoData.
+
+1. **LS source mask** (`LS_Source_Nepal.tif`): with the Raster Calculator, keep the cells of the Kincey et al. susceptibility raster with susceptibility ≥ 0.5 and set all other cells to NoData.
+2. **GLOF lake raster** (`GLOF_Source_Nepal.tif`): convert the 2024 lake polygons of the GLO dataset (lakes ≥ 0.001 km²) to a 30 m raster on the DEM grid with the Polygon to Raster tool; lake cells have a value, all other cells are NoData.
+3. **RIA detachment zones** (`RIA_Source_Nepal.tif`): keep the cells that meet all three criteria, and set all other cells to NoData.
+   - Slope > 30°: calculate the slope of AW3D30 in degrees (Slope tool), then threshold it with the Raster Calculator.
+   - PZI > 0.25: resample the 1 km PZI to the DEM grid (nearest neighbour), then threshold it with the Raster Calculator.
+   - Within 500 m of an RGI 7.0 glacier outline: buffer the outlines by 500 m (Buffer tool), then convert the buffer to a 30 m raster (Polygon to Raster tool).
+4. **Building exposure layer**: take the Google Open Buildings v3 footprints of the Dudh Koshi basin (141,764) and remove those with a confidence score of 0 (140,515 remain). The polygons are used directly as the `Exposure` layer of Tool 1, which samples each polygon at its centroid. The `latitude` attribute is kept, as it is used by `Fig09_exposure_stats.py`.
+5. **Thame GLOF impact polygon**: the impact extent (`ThameGLOF2024.shp`) was delineated manually from post-event Planet imagery of 17 August 2024.
+
+The source rasters may be larger than the DEM; the model processes the area covered by the DEM.
+
+### 12.4 Model runs and parameters
+
+All runs use the default parameter values of the tools, except for the sweeps in the sensitivity analysis (Section 11.1).
+
+| Setting | Value |
+|---|---|
+| `Tana` RIA / GLOF / LS | 0.10 / 0.05 / 0.19 |
+| `BFS max neighbours` | 2 |
+| `Min patch pixels` RIA / LS | 22 / 4 |
+| GLOF outlet search ring (fixed in the script) | 5 pixels |
+| DEM conditioning | Fill, one 3 × 3 focal-mean pass, Fill, D8 flow direction |
+| Recovery window RIA / LS / GLOF | 3000 m / 3000 m / unbounded |
+| Maximum path length | 300 km |
+| HI normalisation | positive values clipped at the 99th percentile, rescaled to 0–1 |
+
+| Run | Tool | Inputs | Results in the paper |
+|---|---|---|---|
+| Dudh Koshi basin simulation and building exposure | 1 | `ALOS30_DEM.tif`, the three source rasters above, the building layer as `Exposure` | HI rasters and exposure fields (Figs. 8, 9, 10) |
+| Thame GLOF validation | 4 | `Thame_GLOF_HI_clip` (GLOF HI raster), `ThameGLOF2024.shp` (impact polygon); in `hazard_validation/inputs/` | Section 4.2.2, Fig. 11: TP = 1,763, FN = 1,109, FP = 537; HR = 61.4 %, FAR = 23.3 %, CSI = 0.52 |
+| Sensitivity analysis | 3 | `ALOS30_DEM.tif`, `RIA_SA.tif` (59 cells), `GLOF_SA.tif` (129 cells), `LS_SA.tif` (42 cells) | Table 3, Figs. 12, 13: `sensitivity_analysis/outputs/sensitivity_results.csv` |
+
+### 12.5 Figures
+
+| Figure | How it was made | Script | Input |
+|---|---|---|---|
+| 4 | Python | `figures/Fig04_HI_decay.py` | none |
+| 5 | Python | `figures/Fig05_GLOF_weight.py` | none |
+| 9 | Python | `figures/Fig09_exposure_stats.py` | `.dbf` of the building exposure output of Tool 1 |
+| 13 | Python | `figures/Fig13_tanalpha_sensitivity.py` | `sensitivity_results.csv` |
+| 1–3, 6–8, 10–12 | Schematics and maps made in ArcGIS Pro and Adobe Illustrator 2022 | none | outputs listed in Section 12.4 |
+
+Run a script from the `figures/` folder, for example `python Fig13_tanalpha_sensitivity.py ../sensitivity_analysis/sensitivity_results.csv`. The plots are written to `out/`. `Fig04`, `Fig05` and `Fig13` import the shared style module `msstyle.py`, which has to stay in the same folder. Figures 4, 5, 9 and 13 were produced by these scripts and then edited in Adobe Illustrator 2022 for layout and labels only; the plotted data were not changed.
+
+## 13. Publication
 
 Please cite the accompanying paper when using Multi.Sim:
 
 > Zhong, Y., Allen, S., Steiner, J., Kincey, M., Rosser, N., Munch, J., Adhikari, B. R., Pandey, V. P., & Stoffel, M. (2026). *Multi.Sim v1.0: A Multi-Hazard Simulation Framework for Runout Modeling and Exposure Assessment in High Mountain Regions.*
 
-## 12. License
+The code, inputs and outputs are archived on Zenodo:
 
-See [`LICENSE`](LICENSE) for the terms of use.
+> Zhong, Y. (2026). *Multi.Sim v1.0* [Software and data]. Zenodo. https://doi.org/10.5281/zenodo.25288021
 
+## 14. License
+
+Multi.Sim v1.0 is released under the MIT License; see [`LICENSE`](LICENSE). The third-party datasets listed in [Section 12.2](#122-third-party-datasets) keep the licences of their providers.
